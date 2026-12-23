@@ -1,0 +1,54 @@
+name: Extract certificate images
+on:
+  push:
+    paths: ['certificates-images.zip']
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract images and build README
+        env:
+          SRC: web
+          EXPECTED: '3'
+          TITLE: Web Development Certificates
+          INTRO: Web development certificates for Ahmad Ashraf (3 certificates).
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil, zipfile, pathlib
+          from urllib.parse import quote
+          src=os.environ['SRC']
+          with zipfile.ZipFile('certificates-images.zip') as z:
+              print(z.namelist())
+              z.extractall('_extract')
+          pngs=[p for p in pathlib.Path('_extract').rglob('*') if p.is_file() and p.suffix.lower()=='.png' and src in p.parts]
+          print('found', len(pngs), [p.name for p in pngs])
+          assert len(pngs)==int(os.environ['EXPECTED']), len(pngs)
+          os.makedirs('images', exist_ok=True)
+          for p in pngs:
+              shutil.copy(p, pathlib.Path('images')/p.name)
+          patterns=['Secure Your APIs','RESTful API','HTML Deep Dive']
+          def key(name):
+              low=name.lower()
+              rank=next((i for i,p in enumerate(patterns) if p.lower() in low), len(patterns))
+              return (rank, low)
+          images=sorted([p.name for p in pathlib.Path('images').glob('*') if p.suffix.lower()=='.png'], key=key)
+          pdfs=sorted([p.name for p in pathlib.Path('.').glob('*.pdf')], key=key)
+          lines=[f"# {os.environ['TITLE']}", '', os.environ['INTRO'], '']
+          for img in images:
+              name=pathlib.Path(img).stem
+              lines += [f'## {name}', '', f'![{name}](images/{quote(img)})', '']
+          lines += ['## PDF Certificates', '']
+          for pdf in pdfs:
+              lines.append(f'- [{pathlib.Path(pdf).stem}]({quote(pdf)})')
+          pathlib.Path('README.md').write_text('\n'.join(lines)+'\n')
+          print(pathlib.Path('README.md').read_text())
+          PY
+          rm -rf _extract certificates-images.zip .github/workflows/extract-certificates.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Add certificate images and update README'
+          git push
