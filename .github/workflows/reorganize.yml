@@ -1,0 +1,49 @@
+name: Reorganize certificates
+on:
+  push:
+    paths: ['.github/workflows/reorganize.yml']
+permissions:
+  contents: write
+jobs:
+  reorganize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move images to root, delete PDFs, rebuild README
+        env:
+          EXPECTED: '3'
+          TITLE: Web Development Certificates
+          INTRO: Web development certificates for Ahmad Ashraf (3 certificates).
+        run: |
+          python3 - <<'PY'
+          import os, re, shutil, pathlib
+          from urllib.parse import quote
+          root=pathlib.Path('.')
+          imgdir=root/'images'
+          if imgdir.exists():
+              for p in list(imgdir.iterdir()):
+                  if p.is_file():
+                      shutil.move(str(p), str(root/p.name))
+              shutil.rmtree(imgdir)
+          for pdf in root.glob('*.pdf'):
+              pdf.unlink()
+          patterns=['Secure Your APIs','RESTful API','HTML Deep Dive']
+          def key(name):
+              low=name.lower()
+              rank=next((i for i,p in enumerate(patterns) if p.lower() in low), len(patterns))
+              return (rank, low)
+          images=sorted([p.name for p in root.glob('*') if p.is_file() and p.suffix.lower()=='.png'], key=key)
+          print(len(images), images)
+          assert len(images)==int(os.environ['EXPECTED'])
+          lines=[f"# {os.environ['TITLE']}", '', os.environ['INTRO'], '']
+          for img in images:
+              name=re.sub(r'-\d+$', '', pathlib.Path(img).stem)
+              lines += [f'## {name}', '', f'![{name}]({quote(img)})', '']
+          pathlib.Path('README.md').write_text('\n'.join(lines)+'\n')
+          PY
+          rm -rf .github/workflows/reorganize.yml certificates-images.zip
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m 'Move certificate images to root and remove PDFs'
+          git push
